@@ -183,6 +183,11 @@ NOTE: after SBEMU installs, you can change them by a another run of SBEMU with n
         To test if you PC supports PC speaker, execute "echo ALT+7" with ENTER (shown as "echo ^G") in DOS commandline WITHOUT SBEMU installed,
         if there is a "beep" sound, then you PC has internal PC speaker or emulation, and you can disable this option to save possible CPU power.
 
+/TEST:  Show the name of the sound card and play a short tune in two parts (FM sound, then 8-bit digital sound). Then
+        show which port, IRQ and DMA to try in DOS games. Only works after SBEMU is loaded.
+        The volume of the emulated Sound Blaster is reset, in case a DOS game has turned it down.
+        For a bug report, save the details and the settings to a file: SBEMU /TEST >REPORT.TXT
+
 /U:     Unload SBEMU
         if the interrupt used by SBEMU is chained by other programs, SBEMU will failed to unload, reporting the interrupt number.
         

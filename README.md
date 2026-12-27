@@ -155,6 +155,26 @@ After the build is done, you'll find the build result in a folder called
 
 ## Feature usage
 
+### Sound test
+
+To test if SBEMU can play sound on your speakers, load it and then run:
+
+```
+sbemu /TEST
+```
+
+The test shows the name of the sound card and plays a short tune in two parts (FM sound, then 8-bit digital sound). Then
+it shows which port, IRQ and DMA to try in DOS games.
+
+For a bug report, save the details and the settings to a file:
+
+```
+sbemu /TEST >REPORT.TXT
+```
+
+The test uses code from [SBTEST](https://github.com/shad0v79/SBUSB---DOS-Sound-Blaster-driver-emulator-for-USB-Soundcards)
+by Lukasz Bolesta to play digital sound.
+
 ### CD Audio
 
 CD audio support in DOS requires two parts:
