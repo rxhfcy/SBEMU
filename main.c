@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 #include <ctype.h>
 #include <conio.h>
@@ -25,6 +26,7 @@
 #include "serial.h"
 #include "irqguard.h"
 #include "utility.h"
+#include "soundtest.h"
 
 #include <au_cards/au_cards.h>
 #include <au_cards/pcibios.h>
@@ -522,6 +524,7 @@ struct MAIN_OPT
     "/PCS", "Enable PC Speaker emualtion", 1, 0,
 #endif
     "/U", "Unload " PROGNAME, 0, MAIN_SETCMD_HIDDEN,
+    "/TEST", "Play a short test tune", 0, MAIN_SETCMD_HIDDEN,
     NULL, NULL, 0,
 };
 enum EOption
@@ -563,6 +566,7 @@ enum EOption
     OPT_PCS,
 #endif
     OPT_UNLOAD,
+    OPT_TEST,
     OPT_COUNT,
 };
 
@@ -1906,6 +1910,29 @@ void MAIN_UninstallTSR(uint32_t intid)
     exit(0);
 }
 
+//FreeDOS returns version 7.10 (same as Win98), get kernel version instead
+static void MAIN_PrintDOSVersion()
+{
+    DPMI_REG r = {0};
+    r.h.ah = 0x30;
+    DPMI_CallRealModeINT(0x21, &r);
+    if(r.h.bh != 0xFD) //not FreeDOS
+    {
+        printf("DOS version:   %d.%02d\n", r.h.al, r.h.ah);
+        return;
+    }
+    char name[64] = {0};
+    r.w.ax = 0x33FF; //get FreeDOS kernel string, e.g. "FreeDOS kernel 2043 (build 2043 OEM:0xfd)"
+    DPMI_CallRealModeINT(0x21, &r);
+    DPMI_LMemcpy(DPMI_PTR2L(name), DPMI_SEGOFF2L(r.w.dx, r.w.ax), sizeof(name)-1);
+    const char* kernel = strstr(name, "kernel ");
+    const char* version = getenv("OS_VERSION"); //set in FDAUTO.BAT
+    printf("DOS version:   FreeDOS%s%s", version ? " " : "", version ? version : "");
+    if(kernel)
+        printf(", kernel %.*s", (int)strcspn(kernel+7, " (\r\n"), kernel+7);
+    printf("\n");
+}
+
 void MAIN_TSR_InstallationCheck()
 {
     DPMI_REG r = {0};
@@ -1942,6 +1969,11 @@ void MAIN_TSR_InstallationCheck()
         {
             printf("Cannot uninstall %s, not installed.\n", PROGNAME);
             exit(0);
+        }
+        if(MAIN_Options[OPT_TEST].value)
+        {
+            MAIN_CPrintf(RED, "%s is not loaded. Load it first, then try again.\n", PROGNAME);
+            exit(1);
         }
         return;
     }
@@ -2031,15 +2063,21 @@ void MAIN_TSR_InstallationCheck()
     if((MAIN_Options[OPT_ADDR].setcmd&MAIN_SETCMD_SET) || (MAIN_Options[OPT_IRQ].setcmd&MAIN_SETCMD_SET) || (MAIN_Options[OPT_DMA].setcmd&MAIN_SETCMD_SET) || (MAIN_Options[OPT_TYPE].setcmd&MAIN_SETCMD_SET) || (MAIN_Options[OPT_HDMA].setcmd&MAIN_SETCMD_SET))
         MAIN_SetBlasterEnv(opt);
 
+    //TEST: only set if there are other options too, because setting resets MIDI (/VMPU)
+    BOOL set = !MAIN_Options[OPT_TEST].value;
+    for(int j = 0; j < OPT_TEST; ++j)
+        set = set || (MAIN_Options[j].setcmd&MAIN_SETCMD_SET);
+
     r.h.ah = i;
     r.h.al = 0x02; //set new settings
     r.w.flags |= CPU_CFLAG;
     r.d.ebx = DPMI_PTR2L(opt);
     r.d.ecx = sizeof(MAIN_Options);
 
-    DPMI_CallRealModeINT(MAIN_TSR_INT, &r);
+    if(set)
+        DPMI_CallRealModeINT(MAIN_TSR_INT, &r);
 
-    if((r.w.flags&CPU_CFLAG))
+    if(set && (r.w.flags&CPU_CFLAG))
     {
         MAIN_CPrintf(RED, "Failed to update settings to SBEMU TSR.\n");
         exit(-1);
@@ -2057,10 +2095,38 @@ void MAIN_TSR_InstallationCheck()
         exit(-1);
     }
 
-    printf("Current settings:\n");
+    BOOL show_settings = !MAIN_Options[OPT_TEST].value || !isatty(STDOUT_FILENO); //TEST: only if output is redirected
+    if(MAIN_Options[OPT_TEST].value) //uses stderr, to show this even if output is redirected
+    {
+        if(show_settings)
+            fprintf(stderr, "\n");
+        if(!opt[OPT_PM].value)
+        {
+            MAIN_CPrintf(RED, "The sound test needs protected mode support, but it is off.\n");
+            fprintf(stderr, "-> To fix it, load HDPMI32I before %s (README.txt \"Typical Setup\").\n", PROGNAME);
+        }
+        else if(SOUNDTEST_Play(opt[OPT_ADDR].value, opt[OPT_TYPE].value, opt[OPT_DMA].value, opt[OPT_OPL].value))
+            fprintf(stderr, "\nDid you hear %s? Then SBEMU can play sound on your system.\n"
+                "-> If not, check your speakers, cable and volume first.\n\n"
+                "When DOS games ask for sound card settings, try these first:\nSound Blaster, port %x, IRQ %d, DMA %d\n",
+                opt[OPT_OPL].value ? "both parts" : "it", opt[OPT_ADDR].value, opt[OPT_IRQ].value, opt[OPT_DMA].value);
+        if(!opt[OPT_OPL].value && _8087) //without FPU, a message is already shown
+        {
+            MAIN_CPrintf(YELLOW, "\r\nFM sound is off (/OPL0), and many DOS games need it for music.\n");
+            fprintf(stderr, "-> To fix it, load %s without /OPL0.\n", PROGNAME);
+        }
+        if(!opt[OPT_RM].value)
+        {
+            MAIN_CPrintf(YELLOW, "\r\nReal mode support is off, so many older DOS games will have no sound.\n");
+            fprintf(stderr, "-> To fix it, load JEMMEX and QPIEMU before %s (README.txt \"Typical Setup\").\n", PROGNAME);
+        }
+    }
+
+    if(show_settings)
+        printf("Current settings:\n");
     for(int i = OPT_Help+1; i < OPT_COUNT; ++i)
     {
-        if(!(MAIN_Options[i].setcmd&MAIN_SETCMD_HIDDEN))
+        if(show_settings && !(MAIN_Options[i].setcmd&MAIN_SETCMD_HIDDEN))
         {
             if((MAIN_Options[i].setcmd&MAIN_SETCMD_STR))
             {
@@ -2072,6 +2138,28 @@ void MAIN_TSR_InstallationCheck()
             else
                 printf( (MAIN_Options[i].setcmd&MAIN_SETCMD_BASE10) ? "%-8s: %d\n":"%-8s: %x\n", MAIN_Options[i].option, opt[i].value);
         }
+    }
+    if(MAIN_Options[OPT_TEST].value)
+    {
+        char card[80] = "unknown";
+        r.h.ah = i;
+        r.h.al = 0x05; //get sound card name, irq and pci id
+        r.d.ebx = DPMI_PTR2L(card);
+        r.d.ecx = sizeof(card);
+        DPMI_CallRealModeINT(MAIN_TSR_INT, &r);
+        if(!show_settings && strstr(card, ", IRQ "))
+            *strstr(card, ", IRQ ") = 0; //hide the real IRQ on the screen, to avoid confusion with the SB IRQ
+        printf("\nSBEMU version: %s\nSound card:    %s\n", MAIN_SBEMU_VER, card);
+        if(show_settings)
+        {
+            MAIN_PrintDOSVersion();
+            if(fflush(stdout) == 0)
+                fprintf(stderr, "\nReport saved. You can attach the file to a bug report.\n");
+            else
+                MAIN_CPrintf(RED, "\r\nFailed to save the report. Is the disk full?\n");
+        }
+        else
+            printf("\nTo save details for a bug report, type SBEMU /TEST >REPORT.TXT\n");
     }
     exit(0);
 }
@@ -2485,6 +2573,15 @@ static void MAIN_TSR_Interrupt()
 
             STIL();
             exit(0); //ONLY works if SBEMU is on top of TSR stack!
+        }
+        break;
+        case 0x5: //get sound card name, irq and pci id, for /TEST
+        {
+            char card[80];
+            int len = snprintf(card, sizeof(card), "%s, IRQ %d", aui.card_handler->shortname, aui.card_irq);
+            if(aui.card_pci_dev && len < sizeof(card))
+                snprintf(card+len, sizeof(card)-len, ", PCI %04x:%04x", aui.card_pci_dev->vendor_id, aui.card_pci_dev->device_id);
+            DPMI_LMemcpy(MAIN_TSRREG.d.ebx, DPMI_PTR2L(card), min(MAIN_TSRREG.d.ecx, sizeof(card)));
         }
         break;
     }//switch
