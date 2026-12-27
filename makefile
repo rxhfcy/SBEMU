@@ -111,6 +111,7 @@ SBEMU_SRC := sbemu/dbopl.cpp \
 	     main.c \
 	     qemm.c \
 	     utility.c \
+	     soundtest.c \
 	     hdpmipt.c \
 		 irqguard.c \
 		 vmpu.c \
