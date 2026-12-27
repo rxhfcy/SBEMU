@@ -155,6 +155,23 @@ After the build is done, you'll find the build result in a folder called
 
 ## Feature usage
 
+### Sound test
+
+To test if SBEMU can play sound on your speakers, load it and then run:
+
+```
+sbemu /TEST
+```
+
+It plays a short tune in two parts (FM sound, then 8-bit digital sound). Then it shows which port, IRQ and DMA to try in
+DOS games, the SBEMU version and the sound card.
+
+For a bug report, save the details and all settings to a file:
+
+```
+sbemu /TEST >REPORT.TXT
+```
+
 ### CD Audio
 
 CD audio support in DOS requires two parts:
