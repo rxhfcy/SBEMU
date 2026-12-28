@@ -54,9 +54,15 @@ mkdir ctmouse
 unzip -j "/tmp/sbemu_usb_img/ctmouse.zip" "BIN/CTMOUSE.EXE" -d "ctmouse"
 sed -i 's/DEVICE=\\FREEDOS\\BIN\\HIMEMX.EXE/DEVICE=\\JEMM\\JEMMEX.EXE MAXEXT=2097152\nDEVICE=\\JEMM\\JLOAD.EXE \\JEMM\\QPIEMU.DLL/g' fdconfig.sys
 mv setup.bat setup.bak
-echo 'LH \HDPMI\HDPMI32I.EXE' > setup.bat
-echo 'LH \SBEMU\SBEMU.EXE' >> setup.bat
-echo 'LH \CTMOUSE\CTMOUSE.EXE' >> setup.bat
+{
+  echo 'LH \HDPMI\HDPMI32I.EXE'
+  echo 'LH \SBEMU\SBEMU.EXE'
+  echo '@ECHO.'
+  echo '@IF NOT ERRORLEVEL 1 ECHO To test if SBEMU can play sound on your speakers, type SBEMU /TEST'
+  echo '@IF ERRORLEVEL 1 ECHO SBEMU is not loaded. See the messages above.'
+  echo 'LH \CTMOUSE\CTMOUSE.EXE'
+  echo '@SET PATH=%PATH%;\SBEMU'
+} > setup.bat
 popd
 rm JemmB_v584.zip
 rm HDPMI32i.zip
